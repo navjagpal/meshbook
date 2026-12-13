@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   DEFAULT_CONTROL_URL,
   DEFAULT_DOH_URL,
@@ -106,6 +109,31 @@ describe("settings validation", () => {
         dohURL: "https://dns.quad9.net/dns-query",
       }),
       ["https://headscale.example.com/*", "https://dns.quad9.net/*"]
+    );
+  });
+
+  it("keeps manifest.json within Chrome Web Store length limits", () => {
+    const manifestPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "manifest.json"
+    );
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as {
+      name: string;
+      short_name?: string;
+      description: string;
+    };
+    assert.ok(
+      manifest.name.length <= 45,
+      `manifest.name too long (${manifest.name.length} > 45)`
+    );
+    assert.ok(
+      (manifest.short_name?.length ?? 0) <= 12,
+      `manifest.short_name too long`
+    );
+    assert.ok(
+      manifest.description.length <= 132,
+      `manifest.description too long (${manifest.description.length} > 132)`
     );
   });
 });

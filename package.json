@@ -1,6 +1,6 @@
 {
   "name": "meshbook",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Unofficial ChromeOS MV3 extension connecting to Tailscale and Headscale networks in WebAssembly via chrome.vpnProvider",
   "license": "BSD-3-Clause",
   "repository": {
