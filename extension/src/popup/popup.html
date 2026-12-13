@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MeshBook</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="brand">
+        <div class="logo-dot" id="status-dot"></div>
+        <div>
+          <h1>MeshBook</h1>
+          <div class="subtitle" id="status-subtitle">ChromeOS VPN for Tailscale &amp; Headscale</div>
+        </div>
+      </div>
+      <span class="pill" id="vpn-pill">Loading...</span>
+    </header>
+
+    <section class="banner hidden" id="platform-banner"></section>
+    <section class="banner warn hidden" id="vpn-action-banner">
+      <div class="banner-text" id="vpn-action-text"></div>
+      <button class="btn small primary" id="btn-open-vpn-settings">Open ChromeOS VPN Settings</button>
+    </section>
+    <section class="banner error hidden" id="error-banner"></section>
+
+    <section class="hero-card">
+      <div class="self-row">
+        <div>
+          <div class="label">This Device</div>
+          <div class="mono strong" id="self-name">Not started</div>
+        </div>
+        <button class="chip mono hidden" id="copy-self-ip" title="Copy Tailscale IP"></button>
+      </div>
+
+      <div class="actions-row">
+        <button class="btn primary" id="btn-start">Start WASM Node</button>
+        <button class="btn hidden" id="btn-login">Sign in to Tailscale</button>
+        <button class="btn hidden" id="btn-create-profile">Create ChromeOS VPN</button>
+        <button class="btn danger hidden" id="btn-stop">Stop</button>
+      </div>
+      <p class="hint" id="connect-hint"></p>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="peers" role="tab">Peers <span id="peer-count">0</span></button>
+      <button class="tab" data-tab="settings" role="tab">Settings</button>
+      <button class="tab" data-tab="diag" role="tab">Diagnostics</button>
+    </nav>
+
+    <main>
+      <section class="panel active" id="panel-peers">
+        <input
+          type="search"
+          id="peer-search"
+          class="input"
+          placeholder="Filter peers by name, IP, or OS..."
+        />
+        <div id="peer-list" class="peer-list">
+          <div class="empty">Start the WASM node and sign in to view your tailnet peers.</div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-settings">
+        <form id="settings-form" class="form">
+          <label class="field">
+            <span>Control Server URL (Tailscale or Headscale)</span>
+            <input type="url" id="set-control-url" class="input mono" placeholder="https://controlplane.tailscale.com" />
+          </label>
+
+          <label class="field">
+            <span>Device Hostname (optional)</span>
+            <input type="text" id="set-hostname" class="input mono" placeholder="meshbook" />
+          </label>
+
+          <label class="field">
+            <span>Pre-Auth Key (optional)</span>
+            <input type="password" id="set-auth-key" class="input mono" placeholder="tskey-auth-..." autocomplete="off" />
+          </label>
+
+          <label class="field">
+            <span>ChromeOS VPN Profile Name</span>
+            <input type="text" id="set-vpn-name" class="input" placeholder="MeshBook" />
+          </label>
+
+          <label class="field">
+            <span>DoH Fallback URL (for public DNS via 100.100.100.100)</span>
+            <input type="url" id="set-doh-url" class="input mono" placeholder="https://1.1.1.1/dns-query" />
+          </label>
+
+          <label class="toggle">
+            <input type="checkbox" id="set-magic-dns" />
+            <span>Enable MagicDNS + DoH Fallback</span>
+          </label>
+
+          <label class="toggle">
+            <input type="checkbox" id="set-subnets" />
+            <span>Accept IPv4 Subnet Routes</span>
+          </label>
+
+          <label class="toggle">
+            <input type="checkbox" id="set-ephemeral" />
+            <span>Ephemeral Node (auto-removed after disconnect)</span>
+          </label>
+
+          <div class="actions-row">
+            <button type="submit" class="btn primary">Save Settings</button>
+            <button type="button" class="btn hidden" id="btn-reregister-vpn">Register ChromeOS VPN</button>
+            <button type="button" class="btn" id="btn-logout">Logout</button>
+            <button type="button" class="btn danger" id="btn-clear-state">Reset Keys</button>
+          </div>
+          <div class="hint" id="settings-status"></div>
+        </form>
+      </section>
+
+      <section class="panel" id="panel-diag">
+        <div class="stats-grid">
+          <div class="stat">
+            <div class="label">OS → Tailscale</div>
+            <div class="mono" id="stat-rx">0 pkts / 0 B</div>
+          </div>
+          <div class="stat">
+            <div class="label">Tailscale → OS</div>
+            <div class="mono" id="stat-tx">0 pkts / 0 B</div>
+          </div>
+          <div class="stat">
+            <div class="label">DNS Proxy</div>
+            <div class="mono" id="stat-dns">0 queries</div>
+          </div>
+          <div class="stat">
+            <div class="label">Dropped</div>
+            <div class="mono" id="stat-drop">0 pkts</div>
+          </div>
+        </div>
+
+        <div class="diag-box">
+          <div class="label">Test MagicDNS / DoH Resolution</div>
+          <div class="inline-row">
+            <input type="text" id="diag-dns-host" class="input mono" placeholder="myserver.tailnet.ts.net or example.com" />
+            <button class="btn" id="btn-diag-dns">Resolve</button>
+          </div>
+          <pre class="output hidden" id="diag-dns-out"></pre>
+        </div>
+
+        <div class="diag-box">
+          <div class="label">Test Tailnet HTTP Fetch (via WASM netstack)</div>
+          <div class="inline-row">
+            <input type="url" id="diag-fetch-url" class="input mono" placeholder="http://100.64.0.1:8080/" />
+            <button class="btn" id="btn-diag-fetch">Fetch</button>
+          </div>
+          <pre class="output hidden" id="diag-fetch-out"></pre>
+        </div>
+
+        <div class="diag-box">
+          <div class="label">ChromeOS VPN Parameters</div>
+          <pre class="output" id="diag-params">Not configured yet</pre>
+        </div>
+
+        <div class="diag-box">
+          <div class="label">Recent Logs</div>
+          <pre class="output logs" id="diag-logs"></pre>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>MeshBook · Unofficial open-source client · Traffic relays via DERP over WebSocket</span>
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

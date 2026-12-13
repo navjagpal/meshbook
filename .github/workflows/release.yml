@@ -1,0 +1,48 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: wasm/go.mod
+          cache-dependency-path: wasm/go.sum
+
+      - name: Install extension dependencies
+        run: npm ci
+
+      - name: Verify typecheck and tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build extension and WASM
+        run: npm run build
+
+      - name: Run V8 WebAssembly smoke test
+        run: npm run test:smoke
+
+      - name: Package ChromeOS ZIP
+        run: npm run zip
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: build/meshbook-v*.zip

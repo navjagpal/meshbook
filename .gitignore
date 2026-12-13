@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/
+extension/icons/*.png
+*.wasm
+wasm_exec.js
+.DS_Store

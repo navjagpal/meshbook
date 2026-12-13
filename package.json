@@ -1,0 +1,29 @@
+{
+  "name": "meshbook",
+  "version": "0.2.0",
+  "description": "Unofficial ChromeOS MV3 extension connecting to Tailscale and Headscale networks in WebAssembly via chrome.vpnProvider",
+  "license": "BSD-3-Clause",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/navjagpal/meshbook.git"
+  },
+  "type": "module",
+  "scripts": {
+    "build:icons": "node scripts/gen-icons.mjs",
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "build:ext": "node scripts/build-ext.mjs",
+    "build": "npm run build:icons && npm run build:wasm && npm run build:ext",
+    "typecheck": "tsc --noEmit",
+    "test:ext": "node --test --experimental-strip-types extension/tests/*.test.ts",
+    "test:wasm": "node scripts/test-wasm.mjs",
+    "test:smoke": "node scripts/smoke-wasm.mjs",
+    "test": "npm run test:ext && npm run test:wasm",
+    "zip": "node scripts/zip.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.321",
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.4",
+    "typescript": "^5.8.3"
+  }
+}
