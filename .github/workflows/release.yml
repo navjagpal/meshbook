@@ -42,7 +42,64 @@ jobs:
         run: npm run zip
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(build/meshbook-v*.zip)
+          test "${#zips[@]}" -ge 1
+          gh release create "${GITHUB_REF_NAME}" "${zips[0]}" --generate-notes
+
+      - name: Upload ZIP artifact for Chrome Web Store job
+        if: vars.CWS_ENABLED == 'true'
+        uses: actions/upload-artifact@v4
         with:
-          generate_release_notes: true
-          files: build/meshbook-v*.zip
+          name: meshbook-zip
+          path: build/meshbook-v*.zip
+
+  publish-chrome-web-store:
+    needs: release
+    if: vars.CWS_ENABLED == 'true'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built ZIP
+        uses: actions/download-artifact@v4
+        with:
+          name: meshbook-zip
+          path: build
+
+      - name: Upload and publish to Chrome Web Store
+        env:
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(build/meshbook-v*.zip)
+          test "${#zips[@]}" -ge 1
+          ZIP_FILE="${zips[0]}"
+          ACCESS_TOKEN="$(curl -fsSL -X POST https://oauth2.googleapis.com/token \
+            -d "client_id=${CWS_CLIENT_ID}" \
+            -d "client_secret=${CWS_CLIENT_SECRET}" \
+            -d "refresh_token=${CWS_REFRESH_TOKEN}" \
+            -d "grant_type=refresh_token" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (!d.access_token) process.exit(1); console.log(d.access_token);")"
+
+          UPLOAD_RESP="$(curl -fsSL \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            -H "x-goog-api-version: 2" \
+            -X PUT \
+            -T "${ZIP_FILE}" \
+            "https://www.googleapis.com/upload/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}")"
+          echo "${UPLOAD_RESP}" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (d.uploadState !== 'SUCCESS') { console.error(d); process.exit(1); }"
+
+          curl -fsSL \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            -H "x-goog-api-version: 2" \
+            -H "Content-Length: 0" \
+            -X POST \
+            "https://www.googleapis.com/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}/publish"

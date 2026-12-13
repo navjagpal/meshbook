@@ -34,10 +34,60 @@ export function validateHttpsUrl(raw: string, fallback: string): string {
     return fallback;
   }
   const parsed = new URL(trimmed);
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error(`Unsupported URL protocol: ${parsed.protocol}`);
+  if (parsed.protocol !== "https:") {
+    throw new Error(`Only https:// URLs are allowed (got ${parsed.protocol})`);
+  }
+  if (!parsed.hostname) {
+    throw new Error("URL must include a hostname");
   }
   return parsed.toString().replace(/\/$/, "");
+}
+
+/**
+ * Validates interactive authentication URLs returned by the coordination server.
+ * Only https:// URLs with a valid hostname are permitted to open in a browser tab.
+ */
+export function validateAuthBrowseUrl(raw: string): string {
+  const parsed = new URL(raw.trim());
+  if (parsed.protocol !== "https:" || !parsed.hostname) {
+    throw new Error(
+      `Blocked non-HTTPS authentication URL (${parsed.protocol})`
+    );
+  }
+  return parsed.toString();
+}
+
+const SAFE_HOST_RE = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/i;
+
+/**
+ * Builds a validated http:// or https:// URL for a tailnet peer, preventing
+ * authority/path injection from untrusted peer names on shared tailnets.
+ */
+export function buildSafePeerUrl(
+  scheme: string,
+  host: string,
+  portRaw: string
+): string {
+  if (scheme !== "http" && scheme !== "https") {
+    throw new Error(`Unsupported scheme: ${scheme}`);
+  }
+  const cleanHost = host.trim().replace(/\.$/, "");
+  if (!SAFE_HOST_RE.test(cleanHost) || cleanHost.includes("..")) {
+    throw new Error(`Unsafe peer hostname: ${host}`);
+  }
+  const cleanPort = portRaw.trim();
+  let portPart = "";
+  if (cleanPort !== "") {
+    if (!/^\d{1,5}$/.test(cleanPort)) {
+      throw new Error(`Invalid port: ${portRaw}`);
+    }
+    const portNum = Number(cleanPort);
+    if (portNum < 1 || portNum > 65535) {
+      throw new Error(`Port out of range (1-65535): ${portNum}`);
+    }
+    portPart = `:${portNum}`;
+  }
+  return `${scheme}://${cleanHost}${portPart}/`;
 }
 
 export function normalizeSettings(

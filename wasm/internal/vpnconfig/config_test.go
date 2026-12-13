@@ -41,7 +41,10 @@ func TestBuildParametersIPv4FilteringAndMagicDNS(t *testing.T) {
 		Routes: []netip.Prefix{
 			netip.MustParsePrefix("100.64.0.0/10"),
 			netip.MustParsePrefix("192.168.50.0/24"),
-			netip.MustParsePrefix("0.0.0.0/0"), // Must be excluded by safety guard
+			netip.MustParsePrefix("0.0.0.0/0"),   // Must be excluded by safety guard
+			netip.MustParsePrefix("0.0.0.0/1"),   // Split-default hijack attempt
+			netip.MustParsePrefix("128.0.0.0/1"), // Split-default hijack attempt
+			netip.MustParsePrefix("127.0.0.0/8"), // Loopback must be rejected
 			netip.MustParsePrefix("fd7a:115c:a1e0::/48"),
 		},
 		LocalRoutes: []netip.Prefix{
@@ -73,7 +76,7 @@ func TestBuildParametersIPv4FilteringAndMagicDNS(t *testing.T) {
 	if !slices.Equal(emitted.InclusionList, []string{"100.64.0.0/10", "192.168.50.0/24"}) {
 		t.Fatalf("unexpected inclusionList: %v", emitted.InclusionList)
 	}
-	if !slices.Equal(emitted.ExclusionList, []string{"127.0.0.1/32", "192.168.1.0/24"}) {
+	if !slices.Equal(emitted.ExclusionList, []string{"127.0.0.1/32", "1.1.1.1/32", "8.8.8.8/32", "192.168.1.0/24"}) {
 		t.Fatalf("unexpected exclusionList: %v", emitted.ExclusionList)
 	}
 	if !slices.Equal(emitted.DNSServers, []string{"100.100.100.100"}) {

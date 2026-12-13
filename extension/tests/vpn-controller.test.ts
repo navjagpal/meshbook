@@ -240,4 +240,35 @@ describe("VpnController ChromeOS lifecycle", () => {
     assert.equal(err.variant, "err");
     assert.equal(err.badgeText, "ERR");
   });
+
+  it("enforces security invariants: rejects non-HTTPS auth URLs, redacts logs, and wipes authKey on Running", async () => {
+    const h = createHarness(true);
+    await h.controller.init();
+
+    await h.controller.saveSettings({ authKey: "tskey-auth-secret-123" });
+    const beforeRun = await h.controller.getStatus();
+    assert.equal(beforeRun.hasAuthKey, true);
+    assert.equal(beforeRun.settings.authKey, "");
+
+    // Non-HTTPS BrowseToURL from a rogue control server must be rejected and never opened
+    await h.controller.handlePlatformMessage("MeshBook", "connected");
+    await h.controller.handleWasmBrowseToURL("javascript:alert(1)");
+    await h.controller.handleWasmBrowseToURL("file:///etc/passwd");
+    assert.deepEqual(h.openedTabs, []);
+
+    // Valid HTTPS auth URL opens, but token path is redacted from logs
+    await h.controller.handleWasmBrowseToURL("https://login.tailscale.com/a/supersecrettoken");
+    assert.deepEqual(h.openedTabs, ["https://login.tailscale.com/a/supersecrettoken"]);
+    const afterAuthPrompt = await h.controller.getStatus();
+    assert.equal(
+      afterAuthPrompt.logs.some((l) => l.includes("supersecrettoken")),
+      false
+    );
+
+    // Reaching Running automatically wipes the pre-auth key from storage
+    await h.controller.handleWasmState("Running");
+    const afterRun = await h.controller.getStatus();
+    assert.equal(afterRun.hasAuthKey, false);
+    assert.equal(afterRun.settings.authKey, "");
+  });
 });

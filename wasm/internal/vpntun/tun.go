@@ -146,6 +146,11 @@ func (d *Device) InjectFromOS(pkt []byte) bool {
 		return true
 	}
 
+	if len(pkt) > d.mtu {
+		d.droppedRx.Add(1)
+		return false
+	}
+
 	cp := make([]byte, len(pkt))
 	copy(cp, pkt)
 

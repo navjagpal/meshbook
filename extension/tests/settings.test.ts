@@ -4,9 +4,11 @@ import {
   DEFAULT_CONTROL_URL,
   DEFAULT_DOH_URL,
   buildDoHList,
+  buildSafePeerUrl,
   normalizeSettings,
   requiredOptionalOrigins,
   sanitizeHostname,
+  validateAuthBrowseUrl,
 } from "../src/shared/settings.ts";
 
 describe("settings validation", () => {
@@ -34,10 +36,41 @@ describe("settings validation", () => {
     assert.equal(s.dohURL, "https://dns.quad9.net/dns-query");
   });
 
-  it("rejects non-HTTP(S) URLs", () => {
+  it("rejects non-HTTPS URLs for control server and DoH", () => {
     assert.throws(() =>
       normalizeSettings({ controlURL: "javascript:alert(1)" })
     );
+    assert.throws(() =>
+      normalizeSettings({ controlURL: "http://headscale.example.com" })
+    );
+    assert.throws(() =>
+      normalizeSettings({ dohURL: "http://1.1.1.1/dns-query" })
+    );
+  });
+
+  it("validates auth browse URLs strictly to https://", () => {
+    assert.equal(
+      validateAuthBrowseUrl("https://login.tailscale.com/a/abc123"),
+      "https://login.tailscale.com/a/abc123"
+    );
+    assert.throws(() => validateAuthBrowseUrl("javascript:alert(1)"));
+    assert.throws(() => validateAuthBrowseUrl("chrome://settings"));
+    assert.throws(() => validateAuthBrowseUrl("http://login.tailscale.com/a/1"));
+  });
+
+  it("validates peer URLs against authority/path injection and bad ports", () => {
+    assert.equal(
+      buildSafePeerUrl("http", "homelab.tailnet.ts.net.", "8080"),
+      "http://homelab.tailnet.ts.net:8080/"
+    );
+    assert.equal(
+      buildSafePeerUrl("https", "100.64.0.5", ""),
+      "https://100.64.0.5/"
+    );
+    assert.throws(() => buildSafePeerUrl("http", "evil.com@trusted.ts.net", ""));
+    assert.throws(() => buildSafePeerUrl("http", "peer/../../admin", ""));
+    assert.throws(() => buildSafePeerUrl("javascript", "homelab", ""));
+    assert.throws(() => buildSafePeerUrl("http", "homelab", "99999"));
   });
 
   it("appends IP-literal fallback DoH servers without duplicates", () => {

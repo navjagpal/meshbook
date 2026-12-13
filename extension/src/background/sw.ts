@@ -321,7 +321,11 @@ packetChannel.onmessage = (ev: MessageEvent<PacketChannelMessage>) => {
 // Keepalive port opened by offscreen document while the VPN is active so the
 // MV3 service worker stays warm for chrome.vpnProvider.onPacketReceived.
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== KEEPALIVE_PORT_NAME) {
+  if (
+    port.sender?.id !== chrome.runtime.id ||
+    port.name !== KEEPALIVE_PORT_NAME
+  ) {
+    port.disconnect();
     return;
   }
   port.onMessage.addListener(() => {
@@ -383,10 +387,14 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onMessage.addListener(
   (
     rawMsg: PopupToSwMessage | OffscreenToSwMessage,
-    _sender,
+    sender,
     sendResponse
   ): boolean => {
-    if (!rawMsg || rawMsg.target !== "sw") {
+    if (
+      sender.id !== chrome.runtime.id ||
+      !rawMsg ||
+      rawMsg.target !== "sw"
+    ) {
       return false;
     }
 

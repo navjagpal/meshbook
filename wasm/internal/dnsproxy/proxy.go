@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,8 +25,10 @@ const (
 	// FallbackDoHURL uses Google's IP-literal DoH endpoint as secondary fallback.
 	FallbackDoHURL = "https://8.8.8.8/dns-query"
 
-	dohContentType = "application/dns-message"
-	queryTimeout   = 4 * time.Second
+	dohContentType    = "application/dns-message"
+	queryTimeout      = 4 * time.Second
+	maxInFlight       = 64
+	maxDNSUDPPayload  = 1280 - 20 - 8 // Fits within 1280-byte WireGuard/vpnProvider MTU
 )
 
 // LocalResolver is satisfied by Tailscale's *dns.Manager.
@@ -39,6 +42,7 @@ type Proxy struct {
 	client *http.Client
 	send   func(pkt []byte)
 	logf   func(format string, args ...any)
+	sem    chan struct{}
 
 	mu            sync.RWMutex
 	magicSuffixes []string // lowercase suffixes without leading/trailing dot, e.g. "tail1234.ts.net"
@@ -73,6 +77,7 @@ func New(cfg Config) *Proxy {
 		client:  client,
 		send:    cfg.Send,
 		logf:    logf,
+		sem:     make(chan struct{}, maxInFlight),
 		dohURLs: append([]string(nil), dohURLs...),
 	}
 }
@@ -109,13 +114,21 @@ func (p *Proxy) SetDoHURLs(urls []string) {
 }
 
 // HandlePacket inspects a raw IP packet from ChromeOS. If it is a UDP DNS query
-// to 100.100.100.100:53, HandlePacket spawns resolution asynchronously and returns true.
+// to 100.100.100.100:53, HandlePacket spawns bounded async resolution and returns true.
 func (p *Proxy) HandlePacket(raw []byte) bool {
 	pkt, ok := ParseIPv4UDPDNS(raw, Quad100)
 	if !ok {
 		return false
 	}
-	go p.servePacket(pkt)
+	select {
+	case p.sem <- struct{}{}:
+		go func() {
+			defer func() { <-p.sem }()
+			p.servePacket(pkt)
+		}()
+	default:
+		p.logf("dnsproxy: dropping DNS query (max %d concurrent in-flight)", maxInFlight)
+	}
 	return true
 }
 
@@ -130,6 +143,7 @@ func (p *Proxy) servePacket(pkt UDPPacket) {
 	if len(respDNS) == 0 || p.send == nil {
 		return
 	}
+	respDNS = TruncateForMTU(pkt.Payload, respDNS, maxDNSUDPPayload)
 
 	reply, err := BuildIPv4UDP(pkt.Dst, pkt.Src, respDNS)
 	if err != nil {
@@ -143,32 +157,27 @@ func (p *Proxy) servePacket(pkt UDPPacket) {
 // and DNS-over-HTTPS for public internet names.
 func (p *Proxy) Resolve(ctx context.Context, query []byte, from netip.AddrPort) []byte {
 	qname := ExtractQueryName(query)
-	tailnetOnly := p.isTailnetDomain(qname)
+	singleLabel := qname != "" && !strings.Contains(qname, ".")
+	tailnetOnly := p.isTailnetDomain(qname) || singleLabel
 
-	// Always try Tailscale's local MagicDNS first for tailnet domains or single-label names.
-	// Also try it for all queries if local resolver is configured, falling back to DoH
-	// when the local resolver returns SERVFAIL/REFUSED/NXDOMAIN on a public domain.
-	if p.local != nil && (tailnetOnly || !strings.Contains(qname, ".")) {
-		resp, err := p.local.Query(ctx, query, "udp", from)
-		if err == nil && len(resp) >= 12 {
-			rcode := DNSRCode(resp)
-			if tailnetOnly || rcode == 0 {
+	// Always keep tailnet domains and single-label internal hostnames strictly
+	// local so private names never leak to public DoH resolvers.
+	if tailnetOnly {
+		if p.local != nil {
+			resp, err := p.local.Query(ctx, query, "udp", from)
+			if err == nil && len(resp) >= 12 {
 				return resp
 			}
 		}
-		if tailnetOnly {
-			if len(resp) >= 12 {
-				return resp
-			}
-			return BuildServFail(query)
+		if singleLabel {
+			return BuildNXDomain(query)
 		}
+		return BuildServFail(query)
 	}
 
 	// For public domains, also check if Tailscale MagicDNS has a SplitDNS/override answer
 	// ONLY when it succeeds cleanly with NOERROR; otherwise forward via browser DoH.
-	if p.local != nil && !tailnetOnly && strings.Contains(qname, ".") {
-		// Note: Avoid letting Tailscale's forwarder stall trying raw UDP sockets in WASM
-		// by bounding the local probe tightly when it's a public domain.
+	if p.local != nil && strings.Contains(qname, ".") {
 		localCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
 		resp, err := p.local.Query(localCtx, query, "udp", from)
 		cancel()
@@ -192,7 +201,7 @@ func (p *Proxy) isTailnetDomain(qname string) bool {
 	if qname == "ts.net" || strings.HasSuffix(qname, ".ts.net") {
 		return true
 	}
-	if strings.HasSuffix(qname, ".100.in-addr.arpa") || strings.HasSuffix(qname, ".in-addr.arpa") && isCGNATReverse(qname) {
+	if isCGNATReverse(qname) {
 		return true
 	}
 	p.mu.RLock()
@@ -206,15 +215,28 @@ func (p *Proxy) isTailnetDomain(qname string) bool {
 	return false
 }
 
-// isCGNATReverse checks whether an in-addr.arpa name falls in 100.64.0.0/10 (100.64..127.*).
+// isCGNATReverse checks whether an in-addr.arpa name falls strictly in 100.64.0.0/10 (100.64..127.*).
 func isCGNATReverse(qname string) bool {
-	if !strings.HasSuffix(qname, ".100.in-addr.arpa") {
+	const suffix = ".100.in-addr.arpa"
+	if !strings.HasSuffix(qname, suffix) {
 		return false
 	}
-	return true
+	prefix := strings.TrimSuffix(qname, suffix)
+	parts := strings.Split(prefix, ".")
+	if len(parts) == 0 {
+		return false
+	}
+	secondOctet, err := strconv.Atoi(parts[len(parts)-1])
+	if err != nil {
+		return false
+	}
+	return secondOctet >= 64 && secondOctet <= 127
 }
 
 func (p *Proxy) queryDoH(ctx context.Context, query []byte) ([]byte, error) {
+	if len(query) < 12 {
+		return nil, fmt.Errorf("short DNS query (%d bytes)", len(query))
+	}
 	p.mu.RLock()
 	urls := append([]string(nil), p.dohURLs...)
 	p.mu.RUnlock()
@@ -234,6 +256,7 @@ func (p *Proxy) queryDoH(ctx context.Context, query []byte) ([]byte, error) {
 			lastErr = err
 			continue
 		}
+		ct := strings.ToLower(strings.TrimSpace(res.Header.Get("Content-Type")))
 		body, readErr := io.ReadAll(io.LimitReader(res.Body, 65536))
 		res.Body.Close()
 		if readErr != nil {
@@ -244,8 +267,17 @@ func (p *Proxy) queryDoH(ctx context.Context, query []byte) ([]byte, error) {
 			lastErr = fmt.Errorf("DoH %s returned HTTP %d", u, res.StatusCode)
 			continue
 		}
+		if !strings.HasPrefix(ct, dohContentType) {
+			lastErr = fmt.Errorf("DoH %s returned unexpected Content-Type %q", u, ct)
+			continue
+		}
 		if len(body) < 12 {
 			lastErr = fmt.Errorf("DoH %s returned short response (%d bytes)", u, len(body))
+			continue
+		}
+		// Validate TXID matches query and QR=1 (response) flag is set.
+		if body[0] != query[0] || body[1] != query[1] || body[2]&0x80 == 0 {
+			lastErr = fmt.Errorf("DoH %s returned mismatched TXID or non-response", u)
 			continue
 		}
 		return body, nil

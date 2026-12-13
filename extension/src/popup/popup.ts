@@ -1,5 +1,6 @@
 import type { PopupToSwMessage } from "../shared/protocol.ts";
 import {
+  buildSafePeerUrl,
   normalizeSettings,
   requiredOptionalOrigins,
 } from "../shared/settings.ts";
@@ -234,13 +235,15 @@ function renderPeers(peers: NetMapPeer[], force = false): void {
 
       const launch = () => {
         const cleanPort = portInput.value.replace(/[^0-9]/g, "");
-        savePeerPort(peer.nodeKey, schemeSel.value, cleanPort);
         const host =
           latestStatus?.settings.enableMagicDNS && shortName ? shortName : ip;
-        const portPart = cleanPort ? `:${cleanPort}` : "";
-        void chrome.tabs.create({
-          url: `${schemeSel.value}://${host}${portPart}/`,
-        });
+        try {
+          const safeUrl = buildSafePeerUrl(schemeSel.value, host, cleanPort);
+          savePeerPort(peer.nodeKey, schemeSel.value, cleanPort);
+          void chrome.tabs.create({ url: safeUrl });
+        } catch (err) {
+          showError(err);
+        }
       };
 
       goBtn.onclick = launch;
@@ -396,7 +399,7 @@ function render(st: StatusSnapshot): void {
   if (!settingsHydrated) {
     setControlUrl.value = st.settings.controlURL;
     setHostname.value = st.settings.hostname;
-    setAuthKey.value = st.settings.authKey;
+    setAuthKey.value = "";
     setVpnName.value = st.settings.vpnConfigName;
     setDohUrl.value = st.settings.dohURL;
     setMagicDns.checked = st.settings.enableMagicDNS;
@@ -404,6 +407,9 @@ function render(st: StatusSnapshot): void {
     setEphemeral.checked = st.settings.ephemeral;
     settingsHydrated = true;
   }
+  setAuthKey.placeholder = st.hasAuthKey
+    ? "Saved (auto-clears after sign-in)"
+    : "tskey-auth-...";
 
   // Diagnostics
   statRx.textContent = `${st.stats.rxPackets} pkts / ${formatBytes(st.stats.rxBytes)}`;
@@ -605,4 +611,6 @@ btnDiagFetch.addEventListener("click", async () => {
 });
 
 void refresh();
-window.setInterval(() => void refresh(), 1500);
+if (!new URLSearchParams(window.location.search).has("snapshot")) {
+  window.setInterval(() => void refresh(), 1500);
+}

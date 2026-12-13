@@ -85,6 +85,7 @@ export interface StatusSnapshot {
   stats: TunnelStats;
   lastError: string | null;
   logs: string[];
+  hasAuthKey: boolean;
   settings: ExtensionSettings;
 }
 

@@ -162,14 +162,47 @@ func DNSRCode(dnsMsg []byte) int {
 
 // BuildServFail creates a minimal SERVFAIL DNS response matching the query's ID and question.
 func BuildServFail(query []byte) []byte {
+	return buildErrorResponse(query, 2)
+}
+
+// BuildNXDomain creates a minimal NXDOMAIN DNS response matching the query's ID and question.
+func BuildNXDomain(query []byte) []byte {
+	return buildErrorResponse(query, 3)
+}
+
+// TruncateForMTU ensures a DNS response fits within maxUDPPayload bytes by
+// returning a minimal TC=1 (truncated) header+question if oversized so the OS retries over TCP.
+func TruncateForMTU(query, resp []byte, maxUDPPayload int) []byte {
+	if len(resp) <= maxUDPPayload {
+		return resp
+	}
+	if len(query) < 12 {
+		return resp[:12]
+	}
+	out := make([]byte, len(query))
+	copy(out, query)
+	// QR=1, preserve RD, set TC=1 (0x02), RA=1, preserve RCODE from resp if present.
+	out[2] = (query[2] & 0x01) | 0x82
+	rcode := byte(0)
+	if len(resp) >= 4 {
+		rcode = resp[3] & 0x0f
+	}
+	out[3] = 0x80 | rcode
+	binary.BigEndian.PutUint16(out[6:8], 0)
+	binary.BigEndian.PutUint16(out[8:10], 0)
+	binary.BigEndian.PutUint16(out[10:12], 0)
+	return out
+}
+
+func buildErrorResponse(query []byte, rcode byte) []byte {
 	if len(query) < 12 {
 		return nil
 	}
 	resp := make([]byte, len(query))
 	copy(resp, query)
-	// QR=1 (response), preserve RD, set RA=1, RCODE=2 (SERVFAIL)
+	// QR=1 (response), preserve RD, set RA=1, set RCODE
 	resp[2] = (query[2] & 0x01) | 0x80
-	resp[3] = 0x82
+	resp[3] = 0x80 | (rcode & 0x0f)
 	// Zero ANCOUNT, NSCOUNT, ARCOUNT
 	binary.BigEndian.PutUint16(resp[6:8], 0)
 	binary.BigEndian.PutUint16(resp[8:10], 0)

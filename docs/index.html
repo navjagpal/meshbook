@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MeshBook — ChromeOS VPN for Tailscale &amp; Headscale (WebAssembly)</title>
+    <meta
+      name="description"
+      content="Unofficial open-source ChromeOS Manifest V3 VPN extension for Tailscale and Headscale powered by WebAssembly and chrome.vpnProvider — no Android app or Linux container required."
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a class="brand" href="#">
+          <svg class="brand-mark" viewBox="0 0 36 36" width="28" height="28" aria-hidden="true">
+            <rect width="36" height="36" rx="8" fill="#151c28" stroke="#2a3446" />
+            <circle cx="10" cy="10" r="2.6" fill="#3a475e" />
+            <circle cx="18" cy="10" r="2.6" fill="#4c8dff" />
+            <circle cx="26" cy="10" r="2.6" fill="#3a475e" />
+            <circle cx="10" cy="18" r="2.6" fill="#4c8dff" />
+            <circle cx="18" cy="18" r="2.6" fill="#2ecc71" />
+            <circle cx="26" cy="18" r="2.6" fill="#4c8dff" />
+            <circle cx="10" cy="26" r="2.6" fill="#3a475e" />
+            <circle cx="18" cy="26" r="2.6" fill="#4c8dff" />
+            <circle cx="26" cy="26" r="2.6" fill="#3a475e" />
+          </svg>
+          <span>MeshBook</span>
+        </a>
+        <nav class="nav">
+          <a href="#how-it-works">Architecture</a>
+          <a href="#screenshots">Screenshots</a>
+          <a href="#install">Install</a>
+          <a href="#privacy">Permissions</a>
+          <a class="nav-cta" href="https://github.com/navjagpal/meshbook" target="_blank" rel="noopener">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <div class="eyebrow">Open Source · ChromeOS Manifest V3 · Go WebAssembly</div>
+            <h1>Tailscale &amp; Headscale on ChromeOS — no Android app, no Linux container.</h1>
+            <p class="lead">
+              MeshBook compiles Tailscale's WireGuard engine to WebAssembly and bridges it directly
+              into ChromeOS's native <code>chrome.vpnProvider</code> network stack. Open homelab web UIs,
+              internal tools, and ChromeOS Terminal SSH natively from any Chromebook or ChromeOS Flex device.
+            </p>
+            <div class="cta-row">
+              <a
+                class="btn primary"
+                href="https://github.com/navjagpal/meshbook/releases/latest"
+                target="_blank"
+                rel="noopener"
+              >
+                Download Latest ZIP
+              </a>
+              <a
+                class="btn"
+                href="https://github.com/navjagpal/meshbook"
+                target="_blank"
+                rel="noopener"
+              >
+                View Source on GitHub
+              </a>
+            </div>
+            <p class="store-note">
+              Chrome Web Store listing planned · BSD-3-Clause licensed · Unofficial community project
+              (not affiliated with Tailscale Inc.)
+            </p>
+          </div>
+
+          <div class="hero-visual">
+            <div class="window-frame">
+              <img
+                src="screenshots/peers.png"
+                alt="MeshBook ChromeOS extension popup connected to a tailnet showing peers and inline port launcher"
+                width="400"
+                height="590"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="features">
+        <div class="container">
+          <div class="feature-grid">
+            <article class="card">
+              <h3>Native ChromeOS VPN</h3>
+              <p>
+                Registers directly in ChromeOS Quick Settings via <code>chrome.vpnProvider</code>.
+                Normal Chrome tabs, PWAs, and ChromeOS's built-in Terminal SSH route seamlessly into
+                <code>100.64.0.0/10</code> and approved IPv4 subnet routes.
+              </p>
+            </article>
+            <article class="card">
+              <h3>MagicDNS + DoH Fallback</h3>
+              <p>
+                Intercepts <code>100.100.100.100:53</code> inside WASM: resolves <code>*.ts.net</code>
+                tailnet names instantly from Tailscale's local DNS manager and forwards public lookups
+                over IP-literal DoH (<code>1.1.1.1</code> / <code>8.8.8.8</code>) with zero circular DNS deadlocks.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Tailscale &amp; Headscale</h3>
+              <p>
+                Sign in interactively in a browser tab or via pre-auth key. Supports custom Headscale
+                control URLs with on-demand optional host permissions — no broad website access required.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Zero Telemetry &amp; Minimal Permissions</h3>
+              <p>
+                No <code>tabs</code> permission, no browsing history access, no remote log uploading.
+                All WireGuard keys and state remain locally inside <code>chrome.storage.local</code>.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section alt" id="how-it-works">
+        <div class="container">
+          <h2>How MeshBook works</h2>
+          <p class="section-lead">
+            ChromeOS is the only Chromium platform with an OS-level Layer-3 VPN extension API.
+            MeshBook pairs that API with Tailscale's Go client compiled to WebAssembly.
+          </p>
+
+          <div class="arch-diagram" role="img" aria-label="MeshBook packet flow architecture diagram">
+            <div class="arch-step">
+              <span class="arch-badge">1</span>
+              <h4>Chrome Tabs &amp; Terminal SSH</h4>
+              <p>Requests to <code>*.ts.net</code> or <code>100.x.y.z</code> hit ChromeOS's native network stack.</p>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">→</div>
+            <div class="arch-step">
+              <span class="arch-badge">2</span>
+              <h4>chrome.vpnProvider</h4>
+              <p>MV3 Service Worker receives raw IPv4 packets and relays <code>Uint8Array</code> over <code>BroadcastChannel</code>.</p>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">→</div>
+            <div class="arch-step">
+              <span class="arch-badge">3</span>
+              <h4>Go WASM Engine</h4>
+              <p>Custom <code>vpntun.Device</code> + MagicDNS/DoH proxy + end-to-end WireGuard in an Offscreen Document.</p>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">→</div>
+            <div class="arch-step">
+              <span class="arch-badge">4</span>
+              <h4>DERP over WebSocket</h4>
+              <p>Encrypted WireGuard frames travel over <code>wss://</code> DERP relays directly to peers on your tailnet.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="screenshots">
+        <div class="container">
+          <h2>Inside the extension</h2>
+          <p class="section-lead">
+            Live color-coded toolbar status (<strong>green <code>ON</code></strong> when ChromeOS VPN is active,
+            <strong>blue <code>OFF</code></strong> when signed in with OS VPN off), peer launcher with remembered ports,
+            Headscale settings, and real-time packet diagnostics.
+          </p>
+
+          <div class="shot-grid">
+            <figure class="shot-card">
+              <img src="screenshots/peers.png" alt="MeshBook Peers tab with inline port launcher" loading="lazy" />
+              <figcaption>
+                <strong>Peers &amp; Port Launcher</strong> — Filter tailnet nodes, copy hostname or IP,
+                or launch <code>http://</code> / <code>https://</code> services with remembered per-peer ports.
+              </figcaption>
+            </figure>
+            <figure class="shot-card">
+              <img src="screenshots/settings.png" alt="MeshBook Settings tab with Tailscale and Headscale options" loading="lazy" />
+              <figcaption>
+                <strong>Tailscale &amp; Headscale Settings</strong> — Custom control server URL, optional
+                pre-auth key, MagicDNS + DoH server, IPv4 subnet routes, and ephemeral node toggle.
+              </figcaption>
+            </figure>
+            <figure class="shot-card">
+              <img src="screenshots/diagnostics.png" alt="MeshBook Diagnostics tab with packet counters and VPN parameters" loading="lazy" />
+              <figcaption>
+                <strong>Live Diagnostics</strong> — Packet counters, built-in MagicDNS/DoH resolver test,
+                WASM HTTP fetch probe, active ChromeOS VPN parameters, and local-only logs.
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="section alt" id="install">
+        <div class="container">
+          <h2>Install on your Chromebook</h2>
+          <div class="notice">
+            <strong>Primary ChromeOS profile required:</strong> Chromium restricts <code>chrome.vpnProvider</code>
+            to the primary (first signed-in) ChromeOS user profile. Multi-sign-in secondary profiles and Guest sessions
+            cannot register VPN configs.
+          </div>
+
+          <ol class="steps">
+            <li>
+              <strong>Download &amp; unzip</strong> the latest
+              <a href="https://github.com/navjagpal/meshbook/releases/latest" target="_blank" rel="noopener">MeshBook ZIP release</a>
+              into a folder on your Chromebook.
+            </li>
+            <li>
+              Open <code>chrome://extensions</code>, turn on <strong>Developer mode</strong>, click
+              <strong>Load unpacked</strong>, and select the unzipped folder.
+            </li>
+            <li>
+              Click the <strong>MeshBook</strong> icon, click <strong>Start WASM Node</strong>, and sign in to Tailscale
+              (or set a Headscale URL / pre-auth key in <strong>Settings</strong>).
+            </li>
+            <li>
+              Open <strong>ChromeOS Quick Settings → VPN → MeshBook</strong> and toggle it <strong>On</strong>.
+              Once the toolbar badge turns green (<code>ON</code>), visit any tailnet URL or open ChromeOS
+              <strong>Terminal → SSH</strong>.
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="section" id="privacy">
+        <div class="container two-col">
+          <div>
+            <h2>Minimal permissions</h2>
+            <ul class="clean-list">
+              <li><code>vpnProvider</code> — ChromeOS-only VPN tunnel interface.</li>
+              <li><code>offscreen</code> — Keeps the WASM engine and WebSockets alive while connected.</li>
+              <li><code>storage</code> — Stores settings and WireGuard keys locally in <code>chrome.storage.local</code>.</li>
+              <li><code>https://*.tailscale.com/*</code> — Control plane &amp; DERP WebSocket relays.</li>
+              <li><code>https://1.1.1.1/*</code> &amp; <code>https://8.8.8.8/*</code> — IP-literal DoH fallback.</li>
+              <li><strong>Optional hosts:</strong> Requested on-demand only if you enter a custom Headscale or DoH URL.</li>
+            </ul>
+            <p class="small-links">
+              Read <a href="https://github.com/navjagpal/meshbook/blob/main/PRIVACY.md" target="_blank" rel="noopener">PRIVACY.md</a>
+              · <a href="https://github.com/navjagpal/meshbook/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md</a>
+              · <a href="https://github.com/navjagpal/meshbook/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">Third-Party Notices</a>
+            </p>
+          </div>
+
+          <div>
+            <h2>Honest trade-offs</h2>
+            <ul class="clean-list">
+              <li><strong>DERP-relayed transport:</strong> Browser extensions cannot open raw UDP sockets, so traffic relays over DERP WebSockets (still end-to-end WireGuard-encrypted). Great for web UIs, APIs, and SSH; slower than native UDP for bulk file transfers.</li>
+              <li><strong>IPv4 split-tunnel:</strong> ChromeOS <code>vpnProvider</code> supports IPv4 CIDRs only; exit-node <code>0.0.0.0/0</code> routes are intentionally skipped so DERP WebSockets never loop.</li>
+              <li><strong>OS VPN toggle:</strong> ChromeOS requires toggling VPNs on/off from Quick Settings or OS Settings; extensions cannot auto-toggle the OS VPN switch.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <span>MeshBook · BSD-3-Clause License · Independent open-source project</span>
+        <span>Not affiliated with or endorsed by Tailscale Inc.</span>
+      </div>
+    </footer>
+  </body>
+</html>

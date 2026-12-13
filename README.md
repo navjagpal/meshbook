@@ -2,7 +2,15 @@
 
 **Unofficial ChromeOS Manifest V3 VPN client for Tailscale & Headscale — powered by WebAssembly and `chrome.vpnProvider`, with no Android app and no Linux (Crostini) container required.**
 
+🌐 **Website:** https://navjagpal.github.io/meshbook/
+
 > **Disclaimer:** MeshBook is an independent, unofficial open-source project. It is not affiliated with, maintained by, or endorsed by Tailscale Inc.
+
+## Screenshots
+
+| Peers & Port Launcher | Settings (Tailscale / Headscale) | Live Diagnostics |
+| :---: | :---: | :---: |
+| ![MeshBook Peers](docs/screenshots/peers.png) | ![MeshBook Settings](docs/screenshots/settings.png) | ![MeshBook Diagnostics](docs/screenshots/diagnostics.png) |
 
 ## Why MeshBook?
 
@@ -66,8 +74,8 @@ MeshBook requests minimal permissions (no browsing history access, no default ac
 * **Default `host_permissions`:**
   * `https://*.tailscale.com/*` — Tailscale control plane, DERP relays, and HTTP netcheck.
   * `https://1.1.1.1/*` & `https://8.8.8.8/*` — IP-literal DNS-over-HTTPS fallback for public domains.
-* **`optional_host_permissions` (`https://*/*`, `http://*/*`):**
-  * Requested on-demand only for the specific origin you enter when configuring a custom Headscale control server or custom DoH URL in **Settings**.
+* **`optional_host_permissions` (`https://*/*`):**
+  * Requested on-demand only for the specific HTTPS origin you enter when configuring a custom Headscale control server or custom DoH URL in **Settings**.
 
 See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for details.
 
@@ -92,6 +100,10 @@ npm test             # Runs extension unit tests (Node) + Go WASM package tests
 npm run test:smoke   # Boots compiled tailscale.wasm in V8 and verifies packet injection
 npm run zip          # Packages dist/ into build/meshbook-v<version>.zip (POSIX paths)
 ```
+
+## Publishing to the Chrome Web Store
+
+GitHub Releases are built automatically on every `v*` tag, and optional Chrome Web Store API auto-publishing is pre-wired in `.github/workflows/release.yml`. See [docs/PUBLISHING.md](docs/PUBLISHING.md) for the one-time CWS setup.
 
 ## License & third-party notices
 

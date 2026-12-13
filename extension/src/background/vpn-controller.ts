@@ -7,7 +7,11 @@ import type {
   TunnelStats,
   VpnTunnelState,
 } from "../shared/types.ts";
-import { DEFAULT_SETTINGS, normalizeSettings } from "../shared/settings.ts";
+import {
+  DEFAULT_SETTINGS,
+  normalizeSettings,
+  validateAuthBrowseUrl,
+} from "../shared/settings.ts";
 
 const MAX_LOG_LINES = 200;
 
@@ -302,7 +306,16 @@ export class VpnController {
 
   async saveSettings(raw: Record<string, unknown>): Promise<ExtensionSettings> {
     const prevName = this.settings.vpnConfigName;
-    this.settings = normalizeSettings({ ...this.settings, ...raw });
+    const merged = { ...this.settings, ...raw };
+    // Preserve an existing authKey if the form submitted an empty placeholder field.
+    if (
+      typeof raw.authKey === "string" &&
+      raw.authKey.trim() === "" &&
+      this.settings.authKey
+    ) {
+      merged.authKey = this.settings.authKey;
+    }
+    this.settings = normalizeSettings(merged);
     await this.store.saveSettings(this.settings);
     this.addLog("Saved settings.");
 
@@ -437,6 +450,13 @@ export class VpnController {
     if (state === "Running") {
       this.browseToURL = null;
       this.lastOpenedAuthURL = null;
+      // Clear any one-time/pre-auth key from local storage once authenticated;
+      // persistent node keys in ts_wasm_ipn_state_v1 handle future reconnects.
+      if (this.settings.authKey) {
+        this.settings = { ...this.settings, authKey: "" };
+        await this.store.saveSettings(this.settings);
+        this.addLog("Cleared pre-auth key after successful node authentication.");
+      }
       if (this.vpnState === "connecting") {
         if (!this.vpnParams) {
           this.vpnParams = await this.wasm.getVpnParams();
@@ -457,11 +477,21 @@ export class VpnController {
   }
 
   async handleWasmBrowseToURL(url: string): Promise<void> {
-    this.browseToURL = url;
-    this.addLog(`Authentication required: ${url}`);
+    let safeUrl: string;
+    try {
+      safeUrl = validateAuthBrowseUrl(url);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.lastError = msg;
+      this.addLog(`Rejected unsafe auth URL: ${msg}`);
+      return;
+    }
+    this.browseToURL = safeUrl;
+    const origin = new URL(safeUrl).origin;
+    this.addLog(`Authentication required at ${origin} (token redacted).`);
     // Automatically open the login tab if ChromeOS is actively waiting to connect.
     if (this.vpnState === "connecting") {
-      await this.openAuthURLOnce(url);
+      await this.openAuthURLOnce(safeUrl);
     }
   }
 
@@ -549,16 +579,19 @@ export class VpnController {
       stats: { ...this.stats },
       lastError: this.lastError,
       logs: [...this.logs],
-      settings: { ...this.settings },
+      hasAuthKey: Boolean(this.settings.authKey),
+      // Never echo raw pre-auth keys back to the popup UI.
+      settings: { ...this.settings, authKey: "" },
     };
   }
 
   private async openAuthURLOnce(url: string): Promise<void> {
-    if (this.lastOpenedAuthURL === url) {
+    const safeUrl = validateAuthBrowseUrl(url);
+    if (this.lastOpenedAuthURL === safeUrl) {
       return;
     }
-    this.lastOpenedAuthURL = url;
-    await this.store.openTab(url);
+    this.lastOpenedAuthURL = safeUrl;
+    await this.store.openTab(safeUrl);
   }
 
   private async applyVpnParametersAndNotify(): Promise<void> {

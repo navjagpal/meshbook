@@ -191,9 +191,11 @@ func (m *Manager) BuildParameters() (ChromeOSParameters, bool) {
 			if !r.Addr().Is4() {
 				continue
 			}
-			// Safety guard: never install a 0.0.0.0/0 default route automatically here,
-			// because DERP/control WebSockets must stay outside the VPN tunnel.
-			if r.Bits() == 0 {
+			// Safety guard: reject default and overly broad routes (/0 through /7,
+			// including split-default 0.0.0.0/1 + 128.0.0.0/1) and loopback 127.0.0.0/8
+			// so a rogue or misconfigured peer cannot hijack internet traffic or loop
+			// DERP/control WebSockets into the tunnel.
+			if r.Bits() < 8 || r.Addr().IsLoopback() {
 				continue
 			}
 			cidr := r.Masked().String()
@@ -204,9 +206,15 @@ func (m *Manager) BuildParameters() (ChromeOSParameters, bool) {
 		}
 	}
 
-	// ChromeOS shill expects at least one exclusion entry; exclude loopback.
-	exclusions := []string{"127.0.0.1/32"}
-	seenExc := map[string]bool{"127.0.0.1/32": true}
+	// ChromeOS shill expects at least one exclusion entry. Always exclude loopback
+	// and our IP-literal DoH fallback endpoints (1.1.1.1, 8.8.8.8) so a subnet
+	// route can never blackhole or hijack public DNS fallback.
+	exclusions := []string{"127.0.0.1/32", "1.1.1.1/32", "8.8.8.8/32"}
+	seenExc := map[string]bool{
+		"127.0.0.1/32": true,
+		"1.1.1.1/32":   true,
+		"8.8.8.8/32":   true,
+	}
 	for _, r := range rcfg.LocalRoutes {
 		if !r.Addr().Is4() || r.Bits() == 0 {
 			continue

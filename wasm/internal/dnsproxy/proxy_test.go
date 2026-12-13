@@ -138,4 +138,32 @@ func TestProxyMagicDNSAndDoHFallback(t *testing.T) {
 	if dohHits != 1 {
 		t.Fatalf("expected dohHits=1, got %d", dohHits)
 	}
+
+	// 3. Single-label internal hostname must NOT leak to public DoH.
+	shortResp := proxy.Resolve(context.Background(), makeDNSQuery(3, "internal-nas"), from)
+	if DNSRCode(shortResp) == 0 {
+		t.Fatalf("expected non-zero rcode for unknown single-label host")
+	}
+	if dohHits != 1 {
+		t.Fatalf("single-label hostname leaked to public DoH (dohHits=%d)", dohHits)
+	}
+
+	// 4. CGNAT reverse DNS precision: 100.64..127.* is tailnet, 100.1.* is public.
+	if !isCGNATReverse("1.0.64.100.in-addr.arpa") || !isCGNATReverse("5.2.127.100.in-addr.arpa") {
+		t.Fatalf("expected 100.64..127.* to be CGNAT reverse")
+	}
+	if isCGNATReverse("1.0.1.100.in-addr.arpa") || isCGNATReverse("1.0.128.100.in-addr.arpa") {
+		t.Fatalf("expected 100.1.* and 100.128.* NOT to be CGNAT reverse")
+	}
+
+	// 5. MTU truncation sets TC=1 for oversized replies.
+	q := makeDNSQuery(4, "big.example.com")
+	big := make([]byte, 2000)
+	copy(big, q)
+	big[2] = 0x81
+	big[3] = 0x80
+	trunc := TruncateForMTU(q, big, maxDNSUDPPayload)
+	if len(trunc) > maxDNSUDPPayload || trunc[2]&0x02 == 0 {
+		t.Fatalf("expected truncated TC=1 DNS reply <= %d bytes, got len=%d flags=0x%02x", maxDNSUDPPayload, len(trunc), trunc[2])
+	}
 }

@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strings"
 	"sync"
 	"syscall/js"
@@ -523,6 +524,10 @@ func (n *vpnNode) resolveDNSForDiagnostics(host string) js.Value {
 
 func (n *vpnNode) testFetch(rawURL string) js.Value {
 	return makePromise(func() (any, error) {
+		parsed, err := url.Parse(rawURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return nil, fmt.Errorf("only http:// and https:// URLs with a host are allowed")
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		c := &http.Client{
@@ -530,7 +535,7 @@ func (n *vpnNode) testFetch(rawURL string) js.Value {
 				DialContext: n.dialer.UserDial,
 			},
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -675,10 +680,12 @@ func mapSliceView[T any, M any](a views.Slice[T], f func(T) M) []M {
 }
 
 func makePromise(f func() (any, error)) js.Value {
-	handler := js.FuncOf(func(this js.Value, args []js.Value) any {
+	var handler js.Func
+	handler = js.FuncOf(func(this js.Value, args []js.Value) any {
 		resolve := args[0]
 		reject := args[1]
 		go func() {
+			defer handler.Release()
 			if res, err := f(); err == nil {
 				resolve.Invoke(res)
 			} else {

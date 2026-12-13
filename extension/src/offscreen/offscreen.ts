@@ -249,8 +249,12 @@ async function handleStart(
 }
 
 chrome.runtime.onMessage.addListener(
-  (msg: SwToOffscreenMessage, _sender, sendResponse): boolean => {
-    if (!msg || msg.target !== "offscreen") {
+  (msg: SwToOffscreenMessage, sender, sendResponse): boolean => {
+    if (
+      sender.id !== chrome.runtime.id ||
+      !msg ||
+      msg.target !== "offscreen"
+    ) {
       return false;
     }
 
