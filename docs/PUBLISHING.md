@@ -11,7 +11,8 @@ Google requires the initial extension listing to be uploaded manually through th
 3. Upload `meshbook-v*.zip` and fill in the store listing:
    * **Category:** Productivity / Developer Tools
    * **Privacy Policy URL:** `https://github.com/navjagpal/meshbook/blob/main/PRIVACY.md`
-   * **Screenshots:** Upload `docs/screenshots/peers.png`, `settings.png`, and `diagnostics.png` (or Chromebook screenshots).
+   * **Store icon & promo tiles:** Upload from `docs/store-assets/` (`store-icon-128x128.png`, `promo-small-440x280.png`, `promo-marquee-1400x560.png`).
+   * **Screenshots (`1280×800`):** Upload `docs/store-assets/screenshot-1-peers-1280x800.png`, `screenshot-2-settings-1280x800.png`, and `screenshot-3-diagnostics-1280x800.png`.
    * **Permission justifications:** Copy directly from the **Permissions** section of `README.md`.
 4. Note the generated **Extension ID** once the draft item is created.
 

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const shotsDir = path.join(rootDir, "docs", "screenshots");
-const outDir = path.join(rootDir, "build", "cws-assets");
+const outDir = path.join(rootDir, "docs", "store-assets");
 fs.mkdirSync(outDir, { recursive: true });
 
 const chromeCandidates = [
