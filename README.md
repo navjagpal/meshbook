@@ -3,6 +3,7 @@
 **Unofficial ChromeOS Manifest V3 VPN client for Tailscale & Headscale — powered by WebAssembly and `chrome.vpnProvider`, with no Android app and no Linux (Crostini) container required.**
 
 🌐 **Website:** https://navjagpal.github.io/meshbook/
+🧩 **Chrome Web Store:** [Install MeshBook on ChromeOS](https://chromewebstore.google.com/detail/ddnfmgoeippkpecaldnfhkpcdndnahmb)
 
 > **Disclaimer:** MeshBook is an independent, unofficial open-source project. It is not affiliated with, maintained by, or endorsed by Tailscale Inc.
 
@@ -47,15 +48,21 @@ MV3 Offscreen Document (Go WebAssembly: tailscale.wasm)
 
 > **ChromeOS primary-profile requirement:** Chromium's `VpnServiceFactory` restricts `chrome.vpnProvider` to the **primary (first signed-in) ChromeOS user profile** (non-incognito). Secondary multi-sign-in profiles and Guest sessions receive `"Invalid profile."` from ChromeOS.
 
-1. Download the latest `meshbook-v*.zip` from **GitHub Releases** (or build from source below) and unzip it on your Chromebook.
-   * **Updating later without re-logging in:** Extract newer builds over the **same** folder and click **Reload (↻)** in `chrome://extensions` so Chrome keeps the same extension ID and `chrome.storage.local` node keys.
-2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
-3. Click the **MeshBook** toolbar icon:
+### Option A: Chrome Web Store (Recommended)
+
+1. Install **[MeshBook from the Chrome Web Store](https://chromewebstore.google.com/detail/ddnfmgoeippkpecaldnfhkpcdndnahmb)** on your Chromebook.
+2. Click the **MeshBook** toolbar icon:
    * Click **Start WASM Node** and **Sign in to Tailscale** (or configure a Headscale Control URL / Pre-Auth Key in **Settings**).
    * Confirm the **MeshBook** profile is registered (created automatically on install, or via **Settings → Register ChromeOS VPN**).
-4. Open **ChromeOS Quick Settings → VPN → MeshBook** (or click **Open ChromeOS VPN Settings** inside the popup) and toggle it **On**.
+3. Open **ChromeOS Quick Settings → VPN → MeshBook** (or click **Open ChromeOS VPN Settings** inside the popup) and toggle it **On**.
    * The toolbar icon turns **green (`ON`)** when ChromeOS VPN routing is active, and shows **`OFF`** if you're signed in while the OS VPN is still off.
-5. Visit `http://<peer>.<your-tailnet>.ts.net:<port>` or `http://100.x.y.z:<port>` from any Chrome tab, or use the **Peers** tab's inline **Open** bar (remembers per-peer `http`/`https` + port).
+4. Visit `http://<peer>.<your-tailnet>.ts.net:<port>` or `http://100.x.y.z:<port>` from any Chrome tab, or use the **Peers** tab's inline **Open** bar (remembers per-peer `http`/`https` + port).
+
+### Option B: Manual install from GitHub Releases (unpacked)
+
+1. Download the latest `meshbook-v*.zip` from **GitHub Releases** (or build from source below) and unzip it on your Chromebook.
+   * **Updating later without re-logging in:** Extract newer builds over the **same** folder and click **Reload (↻)** in `chrome://extensions` so Chrome keeps the same extension ID and `chrome.storage.local` node keys.
+2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder, then follow steps 2–4 above.
 
 ### SSH on ChromeOS (without Linux / Crostini)
 
