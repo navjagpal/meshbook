@@ -61,8 +61,10 @@ jobs:
   publish-chrome-web-store:
     needs: release
     if: vars.CWS_ENABLED == 'true'
+    environment: chrome-web-store
     permissions:
       contents: read
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - name: Download built ZIP
@@ -71,35 +73,64 @@ jobs:
           name: meshbook-zip
           path: build
 
-      - name: Upload and publish to Chrome Web Store
+      # Keyless OIDC auth via GCP Workload Identity Federation (zero exported keys
+      # or OAuth refresh tokens). Mints a 10-minute token scoped strictly to CWS.
+      - id: gcp_auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.CWS_WIF_PROVIDER }}
+          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          access_token_lifetime: 600s
+
+      - name: Upload and publish via Chrome Web Store API v2
         env:
-          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
-          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
-          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ vars.CWS_ITEM_ID }}
         run: |
           set -euo pipefail
           shopt -s nullglob
           zips=(build/meshbook-v*.zip)
           test "${#zips[@]}" -ge 1
           ZIP_FILE="${zips[0]}"
-          ACCESS_TOKEN="$(curl -fsSL -X POST https://oauth2.googleapis.com/token \
-            -d "client_id=${CWS_CLIENT_ID}" \
-            -d "client_secret=${CWS_CLIENT_SECRET}" \
-            -d "refresh_token=${CWS_REFRESH_TOKEN}" \
-            -d "grant_type=refresh_token" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (!d.access_token) process.exit(1); console.log(d.access_token);")"
+          ITEM_PATH="publishers/${CWS_PUBLISHER_ID}/items/${CWS_ITEM_ID}"
 
+          echo "Uploading ${ZIP_FILE} to Chrome Web Store API v2..."
           UPLOAD_RESP="$(curl -fsSL \
-            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-            -H "x-goog-api-version: 2" \
-            -X PUT \
-            -T "${ZIP_FILE}" \
-            "https://www.googleapis.com/upload/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}")"
-          echo "${UPLOAD_RESP}" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (d.uploadState !== 'SUCCESS') { console.error(d); process.exit(1); }"
-
-          curl -fsSL \
-            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-            -H "x-goog-api-version: 2" \
-            -H "Content-Length: 0" \
+            -H "Authorization: Bearer ${CWS_ACCESS_TOKEN}" \
             -X POST \
-            "https://www.googleapis.com/chromewebstore/v1.1/items/${CWS_EXTENSION_ID}/publish"
+            -T "${ZIP_FILE}" \
+            "https://chromewebstore.googleapis.com/upload/v2/${ITEM_PATH}:upload")"
+          echo "${UPLOAD_RESP}"
+
+          STATE="$(echo "${UPLOAD_RESP}" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.uploadState || '');")"
+          if [ "${STATE}" = "IN_PROGRESS" ]; then
+            for i in $(seq 1 12); do
+              sleep 5
+              STATUS_RESP="$(curl -fsSL \
+                -H "Authorization: Bearer ${CWS_ACCESS_TOKEN}" \
+                "https://chromewebstore.googleapis.com/v2/${ITEM_PATH}:fetchStatus")"
+              echo "Poll ${i}: ${STATUS_RESP}"
+              STATE="$(echo "${STATUS_RESP}" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.lastAsyncUploadState || '');")"
+              if [ "${STATE}" != "IN_PROGRESS" ]; then
+                break
+              fi
+            done
+          fi
+
+          if [ "${STATE}" != "SUCCEEDED" ]; then
+            echo "Chrome Web Store upload failed (state=${STATE})" >&2
+            exit 1
+          fi
+
+          echo "Submitting item for Chrome Web Store publish..."
+          PUBLISH_RESP="$(curl -fsSL \
+            -H "Authorization: Bearer ${CWS_ACCESS_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -X POST \
+            -d '{}' \
+            "https://chromewebstore.googleapis.com/v2/${ITEM_PATH}:publish")"
+          echo "${PUBLISH_RESP}"
+          echo "${PUBLISH_RESP}" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (d.error) { console.error(d.error); process.exit(1); }"
